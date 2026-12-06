@@ -378,14 +378,14 @@ DD.demos = {
 
 DD.renderBookList = (el) => {
   const prog = DD.progress.get();
-  el.appendChild(DD.h('<p class="muted small">色と構図を、図を見ながら順番に学ぶ読み物です。各章の最後に関連ドリルとAIへの質問があります。</p>'));
-  ['色彩', '構図'].forEach(part => {
+  el.appendChild(DD.h('<p class="muted small">色・構図・デジタルイラストを、図を見ながら順番に学ぶ読み物です。各章の最後に関連ドリルとAIへの質問があります。</p>'));
+  ['色彩', '構図', 'デジタル'].forEach(part => {
     const chs = DD.textbook.filter(c => c.part === part);
     const read = chs.filter(c => prog.lessons['tb-' + c.id]).length;
-    el.appendChild(DD.h(`<h3>${part === '色彩' ? '🎨' : '🖼'} ${part}　<span class="muted small">${read}/${chs.length}章 読了</span></h3>`));
+    el.appendChild(DD.h(`<h3>${{ 色彩: '🎨', 構図: '🖼', デジタル: '🖌' }[part]} ${part === 'デジタル' ? 'デジタルイラスト' : part}　<span class="muted small">${read}/${chs.length}章 読了</span></h3>`));
     const g = DD.h('<div class="grid"></div>');
     chs.forEach(c => {
-      const t = DD.h(`<button class="tile">${prog.lessons['tb-' + c.id] ? '<span class="badge done">読了</span>' : `<span class="badge ${part === '色彩' ? 'cat-g' : 'cat-a'}">${part}</span>`}
+      const t = DD.h(`<button class="tile">${prog.lessons['tb-' + c.id] ? '<span class="badge done">読了</span>' : `<span class="badge ${{ 色彩: 'cat-g', 構図: 'cat-a', デジタル: 'cat-d' }[part]}">${part}</span>`}
         <b>${DD.esc(c.title)}</b><span class="muted">${c.sections.map(s => DD.esc(s.h)).join('・')}</span></button>`);
       t.onclick = () => DD.openTextbook(c.id);
       g.appendChild(t);

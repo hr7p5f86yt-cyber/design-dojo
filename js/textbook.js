@@ -195,8 +195,8 @@ DD.figs = {
   },
   formats() {
     return DD.fig(600, 190, (ctx) => {
-      const fmts = [['正方形 1:1', 110, 110, '安定・静か（SNS）'], ['白銀比 1:1.414', 90, 127, '紙（A判・B判）'], ['黄金比 1:1.618', 80, 129, '整った長方形'], ['16:9', 150, 84, '広がり・映像・スライド'], ['縦長 9:16', 70, 124, '高さ・スマホ画面']];
-      let x = 20;
+      const fmts = [['正方形 1:1', 96, 96, '安定・静か（SNS）'], ['白銀比 1:1.414', 84, 119, '紙（A判・B判）'], ['黄金比 1:1.618', 76, 123, '整った長方形'], ['16:9', 136, 77, '広がり・映像'], ['縦長 9:16', 70, 124, '高さ・スマホ']];
+      let x = 14;
       fmts.forEach(f => {
         FR(ctx, x, 150 - f[2], f[1], f[2], HSL(200, 40, 88)); ctx.strokeStyle = '#5a7da8'; ctx.strokeRect(x, 150 - f[2], f[1], f[2]);
         FT(ctx, f[0], x + f[1] / 2, 165, 11, { weight: 700 }); FT(ctx, f[3], x + f[1] / 2, 181, 10, { color: '#666' });
@@ -391,12 +391,12 @@ DD.openTextbook = (id) => {
     el.appendChild(toc);
     const secs = ch.sections.map((s, i) => {
       const sec = DD.h(`<section class="lesson-body"><h3>${i + 1}. ${DD.esc(s.h)}</h3>${s.body}</section>`);
-      if (s.fig) sec.appendChild(DD.figs[s.fig]());
+      [].concat(s.fig || []).forEach(f => { if (DD.figs[f]) sec.appendChild(DD.figs[f]()); });
       el.appendChild(sec);
       return sec;
     });
     DD.$$('a', toc).forEach(a => a.onclick = (e) => { e.preventDefault(); secs[+a.dataset.i].scrollIntoView({ behavior: 'smooth', block: 'start' }); window.scrollBy(0, -60); });
-    const related = { c2: 'harmony', c3: 'tone', c4: 'illusion', c5: 'harmony', c7: 'value', k2: 'comptype', k3: 'focal', k4: 'balance', k1: 'focal', k5: 'comptype', k6: 'align', c1: 'colormatch', c6: 'contrast' }[ch.id];
+    const related = { c2: 'harmony', c3: 'tone', c4: 'illusion', c5: 'harmony', c7: 'value', k2: 'comptype', k3: 'focal', k4: 'balance', k1: 'focal', k5: 'comptype', k6: 'align', c1: 'colormatch', c6: 'contrast', d1: 'blendquiz', d2: 'blendquiz', d3: 'blendquiz', d4: 'value', d5: 'value' }[ch.id];
     const nav = DD.h('<div class="row" style="margin:14px 0"></div>');
     const done = DD.h('<button class="btn primary">✓ 読んだ</button>');
     done.onclick = () => { DD.progress.lessonDone('tb-' + ch.id); DD.toast('読了にしました'); done.disabled = true; };
