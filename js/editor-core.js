@@ -26,7 +26,10 @@ DD.blendModes = [
   ['soft-light', 'ソフトライト'], ['hard-light', 'ハードライト'], ['difference', '差の絶対値'],
   ['hue', '色相'], ['saturation', '彩度'], ['color', 'カラー'], ['luminosity', '輝度'],
 ];
-DD.typeNames = { text: '文字', rect: '四角', ellipse: '丸', polygon: '多角形', star: '星', line: '線', path: 'パス', image: '画像' };
+DD.typeNames = { text: '文字', rect: '四角', ellipse: '丸', polygon: '多角形', star: '星', line: '線', path: 'パス', compound: '複合パス', image: '画像' };
+// パス・複合パスのノード配列（輪郭）一覧
+DD.contoursOf = (e) => e.type === 'path' ? [e.nodes || []] : e.type === 'compound' ? (e.contours || []) : [];
+DD.isPathLike = (e) => e.type === 'path' || e.type === 'compound';
 
 /* ---------- 色・塗り ---------- */
 DD.solidOf = (f) => !f || f === 'none' ? null : typeof f === 'string' ? f : (f.stops && f.stops[0] ? f.stops[0].c : null);
@@ -100,19 +103,22 @@ DD.pathD = (e) => {
   if (e.type === 'ellipse') return `M0 ${f(h / 2)}A${f(w / 2)} ${f(h / 2)} 0 1 1 ${f(w)} ${f(h / 2)}A${f(w / 2)} ${f(h / 2)} 0 1 1 0 ${f(h / 2)}Z`;
   if (e.type === 'polygon' || e.type === 'star') return DD.shapePoints(e).map((p, i) => (i ? 'L' : 'M') + f(p[0]) + ' ' + f(p[1])).join('') + 'Z';
   if (e.type === 'line') return `M0 ${f(h / 2)}H${f(w)}`;
-  if (e.type === 'path') {
-    const N = e.nodes || []; if (!N.length) return '';
+  if (e.type === 'path' || e.type === 'compound') {
     const P = (x, y) => f(x * w) + ' ' + f(y * h);
-    let d = 'M' + P(N[0].x, N[0].y);
-    const seg = (a, b) => { d += 'C' + P(a.ox, a.oy) + ' ' + P(b.ix, b.iy) + ' ' + P(b.x, b.y); };
-    for (let i = 1; i < N.length; i++) seg(N[i - 1], N[i]);
-    if (e.closed && N.length > 2) { seg(N[N.length - 1], N[0]); d += 'Z'; }
-    return d;
+    const closed = e.type === 'compound' ? true : e.closed;
+    return DD.contoursOf(e).map(N => {
+      if (!N.length) return '';
+      let d = 'M' + P(N[0].x, N[0].y);
+      const seg = (a, b) => { d += 'C' + P(a.ox, a.oy) + ' ' + P(b.ix, b.iy) + ' ' + P(b.x, b.y); };
+      for (let i = 1; i < N.length; i++) seg(N[i - 1], N[i]);
+      if (closed && N.length > 2) { seg(N[N.length - 1], N[0]); d += 'Z'; }
+      return d;
+    }).join('');
   }
   return '';
 };
 DD.path2d = (e) => new Path2D(DD.pathD(e));
-DD.isShape = (e) => ['rect', 'ellipse', 'polygon', 'star', 'path', 'line'].includes(e.type);
+DD.isShape = (e) => ['rect', 'ellipse', 'polygon', 'star', 'path', 'compound', 'line'].includes(e.type);
 
 /* ---------- 画像キャッシュ ---------- */
 DD.imgCache = {};
@@ -210,8 +216,9 @@ DD.drawElement = (ctx, e, onImg, pxScale = 1) => {
     const fill = e.type === 'line' ? null : DD.makePaint(ctx, e.fill, e.w, e.h);
     const hasStroke = (e.strokeW || 0) > 0 || e.type === 'line';
     setShadow(true);
+    if (hasStroke && e.strokeBehind) { strokeSetup(); ctx.stroke(p); setShadow(false); }
     if (fill) { ctx.fillStyle = fill; ctx.fill(p, e.fillRule || 'nonzero'); setShadow(false); }
-    if (hasStroke) {
+    if (hasStroke && !e.strokeBehind) {
       if (e.type === 'line' && !e.strokeW) e.strokeW = 4;
       strokeSetup(); ctx.stroke(p);
       if (e.type === 'line' && e.arrow && e.arrow !== 'none') {
@@ -306,7 +313,7 @@ DD.toSVG = (proj) => {
       return ` ${paintAttr(e.stroke || '#000', e, 'stroke')} stroke-width="${sw}" stroke-linecap="${e.dash === 'dot' ? 'round' : e.cap || (e.type === 'line' || e.type === 'path' ? 'round' : 'butt')}" stroke-linejoin="${e.join || 'round'}"${dash}`;
     };
     if (DD.isShape(e)) {
-      inner = `<path d="${DD.pathD(e)}" ${e.type === 'line' ? 'fill="none"' : paintAttr(e.fill, e, 'fill')}${strokeAttrs()}/>`;
+      inner = `<path d="${DD.pathD(e)}" ${e.type === 'line' ? 'fill="none"' : paintAttr(e.fill, e, 'fill')}${e.fillRule === 'evenodd' ? ' fill-rule="evenodd"' : ''}${strokeAttrs()}${e.strokeBehind ? ' paint-order="stroke"' : ''}/>`;
       if (e.type === 'line' && e.arrow && e.arrow !== 'none') {
         const s = Math.max(8, (e.strokeW || 4) * 3.2), y = e.h / 2, col = esc(DD.solidOf(e.stroke) || '#000');
         const head = (x, d) => `<path d="M${x + d * s * 0.2} ${y}L${x - d * s} ${y - s * 0.6}L${x - d * s} ${y + s * 0.6}Z" fill="${col}"/>`;
@@ -374,7 +381,7 @@ DD.pathFromNodes = (nodes, closed, style) => {
 };
 // ノードを編集した後、枠を中身に合わせ直す
 DD.refitPath = (e) => {
-  const N = e.nodes; if (!N || !N.length) return;
+  const N = DD.contoursOf(e).flat(); if (!N.length) return;
   const xs = N.flatMap(n => [n.x, n.ix, n.ox]), ys = N.flatMap(n => [n.y, n.iy, n.oy]);
   const x0 = Math.min(...xs), y0 = Math.min(...ys), x1 = Math.max(...xs), y1 = Math.max(...ys);
   if (Math.abs(x0) < 1e-4 && Math.abs(y0) < 1e-4 && Math.abs(x1 - 1) < 1e-4 && Math.abs(y1 - 1) < 1e-4) return;

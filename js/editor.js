@@ -56,7 +56,9 @@ DD.openEditor = (proj) => {
     let tool = 'select';
     let view = { z: 1, ox: 0, oy: 0 };
     let guides = [], marquee = null, act = null;
-    let pen = null, pencil = null, hover = null;
+    let pen = null, pencil = null, hover = null, brushPts = null;
+    const brush = DD.store.get('brush', { type: 'pressure', size: 0, color: '', smooth: 2, angle: 45 });
+    const brushOpt = () => ({ ...brush, size: brush.size || Math.max(2, Math.round(Math.min(proj.w, proj.h) / 70)), color: brush.color || proj.palette[0] || '#1f2430' });
     let direct = null;          // { id, idx } 選択中のアンカー
     let addMode = false;        // タッチ用：追加選択
     let tab = 'prop';
@@ -66,7 +68,7 @@ DD.openEditor = (proj) => {
     proj.grid = proj.grid || { show: true, margin: 8, cols: 4, gutter: 2, thirds: false };
 
     const tools = [
-      ['select', '↖', '選択', 'V'], ['direct', '◇', 'アンカー', 'A'], ['pen', '✒', 'ペン', 'P'], ['pencil', '✎', '鉛筆', 'N'],
+      ['select', '↖', '選択', 'V'], ['direct', '◇', 'アンカー', 'A'], ['pen', '✒', 'ペン', 'P'], ['pencil', '✎', '鉛筆', 'N'], ['brush', '🖌', 'ブラシ', 'B'],
       ['text', 'T', '文字', 'T'], ['eyedrop', '💧', 'スポイト', 'I'], ['hand', '✋', '手のひら', 'H'],
     ];
     el.innerHTML = `
@@ -84,6 +86,10 @@ DD.openEditor = (proj) => {
         <button class="btn" id="exportBtn">⤓ 書き出し</button>
       </div>
       <div class="row" id="penBar" hidden style="margin-bottom:8px"><span class="small muted" id="penMsg"></span><button class="btn sm primary" id="penDone">完了</button><button class="btn sm" id="penClose">閉じて完了</button><button class="btn sm" id="penCancel">取り消し</button></div>
+      <div class="row" id="brushBar" hidden style="margin-bottom:8px;flex-wrap:nowrap;overflow-x:auto">
+        <select id="bType" style="width:auto"><option value="pressure">筆圧</option><option value="ink">ペン（筆圧＋入り抜き）</option><option value="taper">入り抜き</option><option value="calligraphy">カリグラフィ</option><option value="marker">マーカー（一定）</option></select>
+        <span class="small muted">太さ</span><input type="range" id="bSize" min="1" max="200" style="width:110px"><span class="small" id="bSizeV"></span>
+        <input type="color" id="bColor"><span class="small muted">なめらか</span><input type="range" id="bSm" min="0" max="6" style="width:70px"></div>
       <div class="editor">
         <div><div id="stage" class="stage"></div>
           <p class="muted small" style="margin:6px 2px" id="hint"></p></div>
@@ -202,17 +208,20 @@ DD.openEditor = (proj) => {
       } else if (tool === 'direct') {
         sels().forEach(e => {
           ctx.setLineDash([4 * px, 3 * px]); poly(G.corners(e)); ctx.setLineDash([]);
-          if (e.type !== 'path') return;
-          e.nodes.forEach((n, i) => {
-            const p = nodeWorld(e, n), active = direct && direct.id === e.id && direct.idx === i;
-            if (active || (direct && direct.id === e.id && Math.abs(direct.idx - i) === 1)) {
+          if (!DD.isPathLike(e)) return;
+          const many = DD.contoursOf(e).reduce((n, c) => n + c.length, 0) > 400;
+          DD.contoursOf(e).forEach((nodes, ci) => nodes.forEach((n, i) => {
+            const mine = direct && direct.id === e.id && direct.ci === ci;
+            const p = nodeWorld(e, n), active = mine && direct.idx === i;
+            if (many && !mine) return;
+            if (active || (mine && Math.abs(direct.idx - i) === 1)) {
               ['in', 'out'].forEach(part => { const q = nodeWorld(e, n, part); if (Math.hypot(q.x - p.x, q.y - p.y) < 0.5 * px) return; ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(q.x, q.y); ctx.stroke(); ctx.fillStyle = '#2f6fde'; ctx.beginPath(); ctx.arc(q.x, q.y, 5 * px, 0, Math.PI * 2); ctx.fill(); });
             }
             const s = (active ? 12 : 9) * px;
             ctx.fillStyle = active ? '#2f6fde' : '#fff';
             if (n.smooth) { ctx.beginPath(); ctx.arc(p.x, p.y, s / 2, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); }
             else { ctx.fillRect(p.x - s / 2, p.y - s / 2, s, s); ctx.strokeRect(p.x - s / 2, p.y - s / 2, s, s); }
-          });
+          }));
         });
       }
       // ペン
@@ -227,6 +236,10 @@ DD.openEditor = (proj) => {
           if (n.smooth) { ctx.beginPath(); ctx.moveTo(n.ix, n.iy); ctx.lineTo(n.ox, n.oy); ctx.stroke(); [[n.ix, n.iy], [n.ox, n.oy]].forEach(([x, y]) => { ctx.fillStyle = '#2f6fde'; ctx.beginPath(); ctx.arc(x, y, 4 * px, 0, Math.PI * 2); ctx.fill(); }); }
           const s = (i === 0 ? 12 : 8) * px; ctx.fillStyle = i === 0 ? '#ffd23f' : '#fff'; ctx.fillRect(n.x - s / 2, n.y - s / 2, s, s); ctx.strokeRect(n.x - s / 2, n.y - s / 2, s, s);
         });
+      }
+      if (brushPts && brushPts.length > 1) {
+        const poly = DD.vec.brushOutline(brushPts, brushOpt());
+        if (poly) { ctx.fillStyle = brushOpt().color; ctx.beginPath(); poly.forEach((q, i) => i ? ctx.lineTo(q.x, q.y) : ctx.moveTo(q.x, q.y)); ctx.closePath(); ctx.fill(); }
       }
       if (pencil && pencil.length > 1) {
         ctx.strokeStyle = palette0(); ctx.lineWidth = Math.max(2, U() / 250); ctx.lineCap = 'round'; ctx.lineJoin = 'round';
@@ -292,10 +305,10 @@ DD.openEditor = (proj) => {
         if (DD.isShape(e) && e.type !== 'rect') {
           const path = DD.path2d(e);
           const filled = e.type !== 'line' && e.fill && e.fill !== 'none';
-          if (filled && hitCtx.isPointInPath(path, lx, ly)) return e;
+          if (filled && hitCtx.isPointInPath(path, lx, ly, e.fillRule || 'nonzero')) return e;
           hitCtx.lineWidth = Math.max(e.strokeW || 0, 16 / view.z);
           if (hitCtx.isPointInStroke(path, lx, ly)) return e;
-          if (e.type === 'path' && !filled && !e.closed) continue;
+          
           if (e.type === 'line') continue;
           if (!filled) continue;
           continue;
@@ -352,6 +365,7 @@ DD.openEditor = (proj) => {
         setTool('select'); focusText(); return;
       }
       if (t === 'pencil') { pencil = [p]; act = { mode: 'pencil' }; return; }
+      if (t === 'brush') { brushPts = [{ ...p, p: penPressure(ev), t: ev.timeStamp }]; act = { mode: 'brush' }; return; }
       if (t === 'pen') {
         if (!pen) pen = { nodes: [] };
         const N = pen.nodes;
@@ -361,21 +375,24 @@ DD.openEditor = (proj) => {
       }
       if (t === 'direct') {
         // アンカー・ハンドル
-        for (const e of sels().filter(e => e.type === 'path').reverse()) {
+        for (const e of sels().filter(DD.isPathLike).reverse()) {
           const tol = 16 / view.z;
-          for (let i = 0; i < e.nodes.length; i++) {
-            const n = e.nodes[i];
-            if (direct && direct.id === e.id && Math.abs(direct.idx - i) <= 1) {
-              for (const part of ['out', 'in']) { const q = nodeWorld(e, n, part); if (Math.hypot(q.x - p.x, q.y - p.y) < tol && Math.hypot(q.x - nodeWorld(e, n).x, q.y - nodeWorld(e, n).y) > 0.5 / view.z) { act = { mode: 'node', e, idx: i, part, snap: snapSel() }; return; } }
+          const CS = DD.contoursOf(e);
+          if (direct && direct.id === e.id) {
+            const nodes = CS[direct.ci] || [];
+            for (let i = 0; i < nodes.length; i++) {
+              const n = nodes[i];
+              if (Math.abs(direct.idx - i) > 1) continue;
+              for (const part of ['out', 'in']) { const q = nodeWorld(e, n, part); if (Math.hypot(q.x - p.x, q.y - p.y) < tol && Math.hypot(q.x - nodeWorld(e, n).x, q.y - nodeWorld(e, n).y) > 0.5 / view.z) { act = { mode: 'node', e, ci: direct.ci, idx: i, part, snap: snapSel() }; return; } }
             }
           }
-          for (let i = 0; i < e.nodes.length; i++) {
-            const q = nodeWorld(e, e.nodes[i]);
+          for (let ci = 0; ci < CS.length; ci++) for (let i = 0; i < CS[ci].length; i++) {
+            const q = nodeWorld(e, CS[ci][i]);
             if (Math.hypot(q.x - p.x, q.y - p.y) < tol) {
               const now = Date.now();
-              if (direct && direct.id === e.id && direct.idx === i && now - lastTap.t < 350) toggleSmooth(e, i);
+              if (direct && direct.id === e.id && direct.ci === ci && direct.idx === i && now - lastTap.t < 350) toggleSmooth(e, ci, i);
               lastTap = { t: now };
-              direct = { id: e.id, idx: i }; act = { mode: 'node', e, idx: i, part: 'node', snap: snapSel() }; panel(); draw(); return;
+              direct = { id: e.id, ci, idx: i }; act = { mode: 'node', e, ci, idx: i, part: 'node', snap: snapSel() }; panel(); draw(); return;
             }
           }
         }
@@ -434,6 +451,16 @@ DD.openEditor = (proj) => {
       if (!act) { if (pen) { hover = p; draw(); } return; }
       const thr = 7 / view.z;
       if (act.mode === 'pan') { view.ox = act.v0.ox + ev.clientX - act.s0.x; view.oy = act.v0.oy + ev.clientY - act.s0.y; draw(); return; }
+      if (act.mode === 'brush') {
+        const L = brushPts[brushPts.length - 1];
+        const d = Math.hypot(L.x - p.x, L.y - p.y);
+        if (d > 1 / view.z) {
+          const coal = ev.getCoalescedEvents ? ev.getCoalescedEvents() : [];
+          (coal.length ? coal : [ev]).forEach(ce => { const q = evWorld(ce); brushPts.push({ ...q, p: penPressure(ce, Math.hypot(q.x - L.x, q.y - L.y) / Math.max(1, ce.timeStamp - L.t) * view.z), t: ce.timeStamp }); });
+          draw();
+        }
+        return;
+      }
       if (act.mode === 'pencil') { const L = pencil[pencil.length - 1]; if (Math.hypot(L.x - p.x, L.y - p.y) > 2 / view.z) { pencil.push(p); draw(); } return; }
       if (act.mode === 'pen') {
         const n = act.n;
@@ -468,7 +495,7 @@ DD.openEditor = (proj) => {
       } else if (act.mode === 'resize') {
         resizeTo(p, ev.shiftKey, thr);
       } else if (act.mode === 'node') {
-        const e = act.e, s = act.snap.find(x => x.id === e.id), n = e.nodes[act.idx], n0 = s.nodes[act.idx];
+        const e = act.e, s = act.snap.find(x => x.id === e.id), n = DD.contoursOf(e)[act.ci][act.idx], n0 = DD.contoursOf(s)[act.ci][act.idx];
         const l = G.toLocal(e, p), nx = l.x / e.w + 0.5, ny = l.y / e.h + 0.5;
         if (act.part === 'node') {
           const dx = nx - n0.x, dy = ny - n0.y;
@@ -487,7 +514,16 @@ DD.openEditor = (proj) => {
       if (pinch) { if (pointers.size < 2) pinch = null; if (!pointers.size) draw(); return; }
       if (!act) return;
       const m = act.mode;
-      if (m === 'pencil') {
+      if (m === 'brush') {
+        if (brushPts.length > 1) {
+          const e = DD.vec.brushElement(brushPts, brushOpt());
+          if (e) { proj.elements.push(e); selIds = []; commit(); }
+        } else {
+          const o = brushOpt(), q = brushPts[0];
+          proj.elements.push({ id: DD.uid(), type: 'ellipse', x: q.x - o.size / 2, y: q.y - o.size / 2, w: o.size, h: o.size, fill: o.color, strokeW: 0, rot: 0, opacity: 1, name: 'ブラシ' }); commit();
+        }
+        brushPts = null;
+      } else if (m === 'pencil') {
         if (pencil.length > 2) {
           let pts = DD.simplify(pencil, 1.6 / view.z);
           const closed = pts.length > 4 && Math.hypot(pts[0].x - pts[pts.length - 1].x, pts[0].y - pts[pts.length - 1].y) < 18 / view.z;
@@ -576,8 +612,14 @@ DD.openEditor = (proj) => {
       }
     };
 
-    const toggleSmooth = (e, i) => {
-      const n = e.nodes[i], N = e.nodes, len = N.length;
+    // 筆圧：Apple Pencilは本物の筆圧、指・マウスは速さから推定（ゆっくり＝太く）
+    const penPressure = (ev, speed) => {
+      if (ev.pointerType === 'pen' && ev.pressure > 0) return DD.clamp(ev.pressure, 0.05, 1);
+      if (speed == null) return 0.6;
+      return DD.clamp(1 - speed / 2.5, 0.25, 1);
+    };
+    const toggleSmooth = (e, ci, i) => {
+      const N = DD.contoursOf(e)[ci], n = N[i], len = N.length;
       if (n.smooth) { n.smooth = false; n.ix = n.ox = n.x; n.iy = n.oy = n.y; }
       else {
         const a = N[(i - 1 + len) % len], b = N[(i + 1) % len];
@@ -609,6 +651,7 @@ DD.openEditor = (proj) => {
       direct: 'パスのアンカー（□・○）を動かして形を編集。○のハンドルで曲がり具合を調整。アンカーをダブルタップで角⇔なめらかを切替。',
       pen: 'タップで直線のアンカー、押したままドラッグで曲線。最初の点（黄色）をタップすると閉じます。',
       pencil: '指やペンでなぞるとパスになります。始点近くで終えると閉じた形になります。',
+      brush: 'なぞると太さの変わる線（塗りの形）を描きます。Apple Pencilは筆圧、指はなぞる速さで太さが変わります。種類・太さ・色は上のバーで。',
       text: 'タップした所に文字を置きます。',
       eyedrop: 'タップした所の色を取って、選択中の要素に適用（パレットにも追加）します。',
       hand: 'ドラッグで画面を移動します。',
@@ -618,15 +661,26 @@ DD.openEditor = (proj) => {
       tool = t; direct = null;
       DD.$$('[data-tool]', el).forEach(b => b.classList.toggle('on', b.dataset.tool === t));
       DD.$('#hint', el).textContent = hints[t] || '';
-      canvas.style.cursor = { hand: 'grab', pen: 'crosshair', pencil: 'crosshair', eyedrop: 'crosshair', text: 'text' }[t] || 'default';
+      canvas.style.cursor = { hand: 'grab', pen: 'crosshair', pencil: 'crosshair', brush: 'crosshair', eyedrop: 'crosshair', text: 'text' }[t] || 'default';
       updateBars(); draw(); panel();
     };
     const updateBars = () => {
+      DD.$('#brushBar', el).hidden = tool !== 'brush';
+      if (tool === 'brush') {
+        const o = brushOpt();
+        DD.$('#bType', el).value = o.type; DD.$('#bSize', el).value = o.size; DD.$('#bSizeV', el).textContent = o.size + 'px';
+        DD.$('#bColor', el).value = /^#[0-9a-f]{6}$/i.test(o.color) ? o.color : '#1f2430'; DD.$('#bSm', el).value = o.smooth;
+      }
       const show = tool === 'pen';
       DD.$('#penBar', el).hidden = !show;
       DD.$('#penMsg', el).textContent = pen && pen.nodes.length ? `アンカー ${pen.nodes.length}個` : 'ペン：タップで点を打つ';
     };
     DD.$$('[data-tool]', el).forEach(b => b.onclick = () => setTool(b.dataset.tool));
+    const saveBrush = () => DD.store.set('brush', brush);
+    DD.$('#bType', el).onchange = (ev) => { brush.type = ev.target.value; saveBrush(); };
+    DD.$('#bSize', el).oninput = (ev) => { brush.size = +ev.target.value; DD.$('#bSizeV', el).textContent = brush.size + 'px'; saveBrush(); };
+    DD.$('#bColor', el).oninput = (ev) => { brush.color = ev.target.value; saveBrush(); };
+    DD.$('#bSm', el).oninput = (ev) => { brush.smooth = +ev.target.value; saveBrush(); };
     DD.$('#penDone', el).onclick = () => finishPen(false);
     DD.$('#penClose', el).onclick = () => finishPen(true);
     DD.$('#penCancel', el).onclick = () => { pen = null; updateBars(); draw(); };
@@ -735,6 +789,76 @@ DD.openEditor = (proj) => {
       commit(); panel(); draw(); DD.toast('パスに変換しました。アンカーツールで形を変えられます');
     };
 
+    const busy = async (msg, fn) => { DD.toast(msg, 60000); await new Promise(r => setTimeout(r, 30)); try { await fn(); } catch (err) { console.warn(err); DD.toast('うまく変換できませんでした'); return; } if (DD.$('#toast').textContent === msg) DD.$('#toast').hidden = true; };
+    const runPathfinder = (op) => busy('計算中…', () => {
+      const list = proj.elements.filter(e => selIds.includes(e.id) && !e.hidden);
+      if (list.length < 2) return DD.toast('2つ以上選んでください');
+      const out = DD.vec.pathfinder(op, list);
+      const idx = Math.min(...list.map(e => proj.elements.indexOf(e)));
+      proj.elements = proj.elements.filter(e => !selIds.includes(e.id));
+      if (!out) { selIds = []; commit(); panel(); draw(); DD.toast('重なりがないため形が残りませんでした'); return; }
+      proj.elements.splice(idx, 0, out); selIds = [out.id]; commit(); panel(); draw();
+      DD.toast({ unite: '合体しました', minusFront: '前面で型抜きしました', minusBack: '背面で型抜きしました', intersect: '交差部分を残しました', exclude: '重なりを抜きました' }[op]);
+    });
+    const outlineTexts = () => busy('アウトライン化中…', async () => {
+      const ts = sels().filter(e => e.type === 'text');
+      const newIds = [];
+      for (const t of ts) {
+        const out = await DD.vec.outlineText(t);
+        if (!out) continue;
+        if (t.group) out.group = t.group;
+        proj.elements.splice(proj.elements.indexOf(t), 1, out); newIds.push(out.id);
+      }
+      selIds = selIds.filter(id => find(id)).concat(newIds); commit(); panel(); draw();
+      DD.toast('文字をパスにしました（もう文字の打ち直しはできません）');
+    });
+    const outlineStrokes = () => busy('アウトライン化中…', () => {
+      const list = sels().filter(e => e.type !== 'text' && e.type !== 'image');
+      const newIds = [];
+      list.forEach(e => {
+        const out = DD.vec.outlineStroke(e); if (!out) return;
+        const i = proj.elements.indexOf(e);
+        const hasFill = e.type !== 'line' && e.fill && e.fill !== 'none';
+        if (hasFill) { e.strokeW = 0; proj.elements.splice(i + 1, 0, out); }
+        else proj.elements.splice(i, 1, out);
+        if (e.group) out.group = e.group;
+        newIds.push(out.id);
+      });
+      selIds = selIds.filter(id => find(id)).concat(newIds); commit(); panel(); draw();
+    });
+    const imageTraceDialog = (e) => {
+      DD.modal(`<h3 style="margin-top:0">画像トレース</h3>
+        <p class="small muted">画像（線画やイラスト）を、拡大しても荒れないベクターの形に変換します。</p>
+        <div class="seg" id="tm"><button data-m="mono" class="on">モノクロ（線画向け）</button><button data-m="color">カラー</button></div>
+        <div id="monoOpt"><label class="field">しきい値（大きいほど薄い線も拾う） <span id="thv">140</span></label><input type="range" id="th" min="20" max="240" value="140">
+          <label class="field">色</label><input type="color" id="tc" value="${proj.palette[0] || '#1f2430'}"></div>
+        <div id="colorOpt" hidden><label class="field">色数 <span id="kv">4</span></label><input type="range" id="k" min="2" max="8" value="4">
+          <label class="row small" style="margin-top:6px"><input type="checkbox" id="dw" checked> 白っぽい背景を除く</label></div>
+        <label class="field">ノイズ除去（小さい点を消す） <span id="nzv">3</span></label><input type="range" id="nz" min="0" max="15" value="3">
+        <label class="field">細かさ</label><select id="tr"><option value="500">ざっくり（軽い）</option><option value="800" selected>ふつう</option><option value="1200">細かい（重い）</option></select>
+        <label class="row small" style="margin-top:6px"><input type="checkbox" id="hide" checked> 元の画像を非表示にする</label>
+        <div class="row" style="margin-top:12px"><button class="btn primary" id="go">トレース</button><button class="btn" data-close>キャンセル</button></div>`, (body, close) => {
+        let mode = 'mono';
+        DD.$$('#tm button', body).forEach(b => b.onclick = () => { mode = b.dataset.m; DD.$$('#tm button', body).forEach(x => x.classList.toggle('on', x === b)); DD.$('#monoOpt', body).hidden = mode !== 'mono'; DD.$('#colorOpt', body).hidden = mode !== 'color'; });
+        [['th', 'thv'], ['k', 'kv'], ['nz', 'nzv']].forEach(([a, b]) => DD.$('#' + a, body).oninput = (ev) => DD.$('#' + b, body).textContent = ev.target.value);
+        DD.$('#go', body).onclick = () => {
+          const opt = { mode, threshold: +DD.$('#th', body).value, color: DD.$('#tc', body).value, colors: +DD.$('#k', body).value, dropWhite: DD.$('#dw', body).checked, noise: +DD.$('#nz', body).value, res: +DD.$('#tr', body).value };
+          const hide = DD.$('#hide', body).checked;
+          close();
+          busy('トレース中…（数秒かかります）', async () => {
+            const outs = await DD.vec.imageTrace(e, opt);
+            if (!outs.length) { DD.toast('形が見つかりませんでした。しきい値を変えてみてください'); return; }
+            const g = outs.length > 1 ? DD.uid() : null;
+            outs.forEach(o => { if (g) o.group = g; });
+            proj.elements.splice(proj.elements.indexOf(e) + 1, 0, ...outs);
+            if (hide) e.hidden = true;
+            selIds = outs.map(o => o.id); commit(); panel(); draw();
+            DD.toast(`${outs.length}色のベクターに変換しました`);
+          });
+        };
+      });
+    };
+
     /* ---- キーボード ---- */
     const onKey = (ev) => {
       if (/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName)) return;
@@ -752,7 +876,7 @@ DD.openEditor = (proj) => {
       if (k === 'enter' && pen) { finishPen(false); return; }
       if (k === 'escape') { if (pen) finishPen(false); else { selIds = []; direct = null; panel(); draw(); } return; }
       if (!cmd && !ev.altKey) {
-        const map = { v: 'select', a: 'direct', p: 'pen', n: 'pencil', t: 'text', i: 'eyedrop', h: 'hand' };
+        const map = { v: 'select', a: 'direct', p: 'pen', n: 'pencil', b: 'brush', t: 'text', i: 'eyedrop', h: 'hand' };
         if (map[k]) { setTool(map[k]); return; }
         if (k === 'm') { setTool('select'); add('rect'); return; }
         if (k === 'l') { setTool('select'); add('ellipse'); return; }
@@ -767,9 +891,12 @@ DD.openEditor = (proj) => {
     };
     document.addEventListener('keydown', onKey);
     const deleteNode = () => {
-      const e = find(direct.id); if (!e || e.type !== 'path') return;
-      if (e.nodes.length <= 2) { removeSel(); return; }
-      e.nodes.splice(direct.idx, 1); direct = null; DD.refitPath(e); commit(); panel(); draw();
+      const e = find(direct.id); if (!e || !DD.isPathLike(e)) return;
+      const N = DD.contoursOf(e)[direct.ci];
+      if (N.length <= 2) {
+        if (e.type === 'compound' && e.contours.length > 1) e.contours.splice(direct.ci, 1); else { removeSel(); return; }
+      } else N.splice(direct.idx, 1);
+      direct = null; DD.refitPath(e); commit(); panel(); draw();
     };
     const focusText = () => { tab = 'prop'; panel(); setTimeout(() => { const ta = DD.$('#ptext', side); if (ta) { ta.focus(); ta.select(); } }, 50); };
 
@@ -903,7 +1030,7 @@ DD.openEditor = (proj) => {
     const appearancePanel = (s) => {
       const e = s[0];
       const c = DD.h('<div class="panel"><h4>アピアランス</h4></div>');
-      const fillable = s.some(x => ['rect', 'ellipse', 'polygon', 'star', 'path'].includes(x.type));
+      const fillable = s.some(x => ['rect', 'ellipse', 'polygon', 'star', 'path', 'compound'].includes(x.type));
       const isText = e.type === 'text';
       // 塗り
       if (fillable || isText) {
@@ -912,7 +1039,7 @@ DD.openEditor = (proj) => {
         const mode = !f || f === 'none' ? 'none' : typeof f === 'string' ? 'solid' : f.type === 'radial' ? 'radial' : 'linear';
         const box = DD.h(`<div><label>${isText ? '文字色' : '塗り'}</label><select id="fm">${(isText ? [['solid', '単色'], ['linear', '線形グラデーション'], ['radial', '円形グラデーション']] : [['none', 'なし'], ['solid', '単色'], ['linear', '線形グラデーション'], ['radial', '円形グラデーション']]).map(([v, n]) => `<option value="${v}" ${v === mode ? 'selected' : ''}>${n}</option>`).join('')}</select><div id="fv" style="margin-top:6px"></div></div>`);
         const fv = DD.$('#fv', box);
-        const setAll = (v) => forSel(x => { if (x.type === 'text') x.color = JSON.parse(JSON.stringify(v)); else if (['rect', 'ellipse', 'polygon', 'star', 'path'].includes(x.type)) x.fill = JSON.parse(JSON.stringify(v)); });
+        const setAll = (v) => forSel(x => { if (x.type === 'text') x.color = JSON.parse(JSON.stringify(v)); else if (['rect', 'ellipse', 'polygon', 'star', 'path', 'compound'].includes(x.type)) x.fill = JSON.parse(JSON.stringify(v)); });
         const renderFv = () => {
           fv.innerHTML = '';
           const cur = e[key];
@@ -1031,11 +1158,31 @@ DD.openEditor = (proj) => {
         DD.$('#pc', c).onchange = (ev) => { e.closed = ev.target.checked; if (e.closed && (!e.fill || e.fill === 'none')) e.fill = 'none'; commit(); draw(); };
         DD.$('#pd', c).onclick = () => setTool('direct');
         const nd = DD.$('#nd', c); if (nd) nd.onclick = deleteNode;
-        const ns = DD.$('#ns', c); if (ns) ns.onclick = () => { toggleSmooth(e, direct.idx); panel(); };
+        const ns = DD.$('#ns', c); if (ns) ns.onclick = () => { toggleSmooth(e, direct.ci, direct.idx); panel(); };
         DD.$('#sm', c).onclick = () => {
           const pts = e.nodes.map(n => ({ x: n.x, y: n.y }));
           const sm = DD.smoothNodes(pts, e.closed);
           e.nodes = sm; commit(); draw();
+        };
+        return c;
+      }
+      if (e.type === 'compound') {
+        const n = e.contours.reduce((a, c2) => a + c2.length, 0);
+        const c = DD.h(`<div class="panel"><h4>複合パス（輪郭 ${e.contours.length}個・アンカー ${n}個）</h4>
+          <label>塗りのルール</label><select id="fr"><option value="evenodd" ${e.fillRule !== 'nonzero' ? 'selected' : ''}>交互（穴をあける）</option><option value="nonzero" ${e.fillRule === 'nonzero' ? 'selected' : ''}>全部塗る</option></select>
+          <div class="row" style="margin-top:6px"><button class="btn sm" id="pd">◇ アンカーを編集</button>${tool === 'direct' && direct ? '<button class="btn sm" id="nd">選択アンカーを削除</button><button class="btn sm" id="ns">角⇔なめらか</button>' : ''}<button class="btn sm" id="rel">複合パスを解除</button></div></div>`);
+        DD.$('#fr', c).onchange = (ev) => { e.fillRule = ev.target.value; commit(); draw(); };
+        DD.$('#pd', c).onclick = () => setTool('direct');
+        const nd = DD.$('#nd', c); if (nd) nd.onclick = deleteNode;
+        const ns = DD.$('#ns', c); if (ns) ns.onclick = () => { toggleSmooth(e, direct.ci, direct.idx); panel(); };
+        DD.$('#rel', c).onclick = () => {
+          const i = proj.elements.indexOf(e);
+          const parts = e.contours.map(nodes => {
+            const wn = nodes.map(n => { const P = nodeWorld(e, n), I = nodeWorld(e, n, 'in'), O = nodeWorld(e, n, 'out'); return { x: P.x, y: P.y, ix: I.x, iy: I.y, ox: O.x, oy: O.y, smooth: n.smooth }; });
+            const { id, type, x, y, w, h, contours, rot, flipX, flipY, ...style } = e;
+            return DD.pathFromNodes(wn, true, { ...style, rot: 0 });
+          });
+          proj.elements.splice(i, 1, ...parts); selIds = parts.map(x => x.id); commit(); panel(); draw();
         };
         return c;
       }
@@ -1045,13 +1192,14 @@ DD.openEditor = (proj) => {
           <label>角の丸み</label><input type="number" min="0" id="ir" value="${e.radius || 0}">
           <label>拡大（トリミング） <span id="izv">${Math.round((e.zoom || 1) * 100)}%</span></label><input type="range" min="1" max="4" step="0.01" id="iz" value="${e.zoom || 1}">
           <div class="two"><div><label>左右の位置</label><input type="range" min="-1" max="1" step="0.01" id="ipx" value="${e.panX || 0}"></div><div><label>上下の位置</label><input type="range" min="-1" max="1" step="0.01" id="ipy" value="${e.panY || 0}"></div></div>
-          <button class="btn sm" id="irep" style="margin-top:6px">画像を差し替え</button></div>`);
+          <div class="row" style="margin-top:6px"><button class="btn sm" id="irep">画像を差し替え</button><button class="btn sm" id="itr">🪄 画像トレース（ベクター化）</button></div></div>`);
         DD.$('#ic', c).onchange = (ev) => live(() => { e.clip = ev.target.value; });
         DD.$('#ir', c).oninput = (ev) => live(() => { e.radius = Math.max(0, +ev.target.value); });
         DD.$('#iz', c).oninput = (ev) => live(() => { e.zoom = +ev.target.value; DD.$('#izv', c).textContent = Math.round(e.zoom * 100) + '%'; });
         DD.$('#ipx', c).oninput = (ev) => live(() => { e.panX = +ev.target.value; });
         DD.$('#ipy', c).oninput = (ev) => live(() => { e.panY = +ev.target.value; });
         DD.$('#irep', c).onclick = () => { replaceTarget = e.id; DD.$('#imgIn', el).click(); };
+        DD.$('#itr', c).onclick = () => imageTraceDialog(e);
         return c;
       }
       return null;
@@ -1059,7 +1207,15 @@ DD.openEditor = (proj) => {
 
     const arrangePanel = (s) => {
       const grouped = s.some(e => e.group);
-      const c = DD.h(`<div class="panel"><h4>重ね順・その他</h4>
+      const shapes = s.filter(e => e.type !== 'image' || true);
+      const pf = s.length >= 2 ? `<h4>パスファインダー</h4><div class="row" style="margin-bottom:10px">
+        <button class="btn sm" data-pf="unite" title="すべてを1つの形に">⊕ 合体</button><button class="btn sm" data-pf="minusFront" title="一番後ろの形から、前の形を切り抜く">⊖ 前面で型抜き</button>
+        <button class="btn sm" data-pf="minusBack" title="一番前の形から、後ろの形を切り抜く">背面で型抜き</button><button class="btn sm" data-pf="intersect" title="重なっている所だけ残す">⊗ 交差</button><button class="btn sm" data-pf="exclude" title="重なっている所を抜く">⊘ 中マド</button></div>` : '';
+      const conv = [];
+      if (s.some(e => e.type === 'text')) conv.push('<button class="btn sm" id="otx">文字をアウトライン化</button>');
+      if (s.some(e => e.type !== 'text' && e.type !== 'image' && ((e.strokeW || 0) > 0 || e.type === 'line'))) conv.push('<button class="btn sm" id="ost">線をアウトライン</button>');
+      void shapes;
+      const c = DD.h(`<div class="panel">${pf}${conv.length ? `<h4>変換</h4><div class="row" style="margin-bottom:10px">${conv.join('')}</div>` : ''}<h4>重ね順・その他</h4>
         <div class="row"><button class="btn sm" data-ar="front">最前面</button><button class="btn sm" data-ar="up">前面へ</button><button class="btn sm" data-ar="down">背面へ</button><button class="btn sm" data-ar="back">最背面</button></div>
         <div class="row" style="margin-top:6px">
           ${s.length > 1 ? '<button class="btn sm" id="grp">グループ化</button>' : ''}${grouped ? '<button class="btn sm" id="ugrp">グループ解除</button>' : ''}
@@ -1067,6 +1223,9 @@ DD.openEditor = (proj) => {
           <button class="btn sm" id="cp">コピー</button><button class="btn sm" id="ps" ${DD._clip ? '' : 'disabled'}>貼り付け</button>
           <button class="btn sm" id="dup">複製</button><button class="btn sm" id="lk">ロック</button><button class="btn sm" id="del" style="color:var(--bad)">削除</button></div></div>`);
       DD.$$('[data-ar]', c).forEach(b => b.onclick = () => arrange(b.dataset.ar));
+      DD.$$('[data-pf]', c).forEach(b => b.onclick = () => runPathfinder(b.dataset.pf));
+      const otx = DD.$('#otx', c); if (otx) otx.onclick = outlineTexts;
+      const ost = DD.$('#ost', c); if (ost) ost.onclick = outlineStrokes;
       const gb = DD.$('#grp', c); if (gb) gb.onclick = group;
       const ub = DD.$('#ugrp', c); if (ub) ub.onclick = ungroup;
       const tp = DD.$('#tp', c); if (tp) tp.onclick = toPath;
@@ -1104,7 +1263,7 @@ DD.openEditor = (proj) => {
     const layersPanel = () => {
       const c = DD.h('<div class="panel"><h4>レイヤー（上が前面）</h4><div class="layers"></div><p class="small muted" style="margin-top:6px">ダブルタップで名前を変更</p></div>');
       const L = DD.$('.layers', c);
-      const label = (e) => e.name || ({ text: 'T ' + (e.text || '').split('\n')[0].slice(0, 16) }[e.type] || ({ rect: '▭ 四角', ellipse: '◯ 丸', polygon: '⬡ 多角形', star: '☆ 星', line: '― 線', path: '✒ パス', image: '🖼 画像' }[e.type]));
+      const label = (e) => e.name || ({ text: 'T ' + (e.text || '').split('\n')[0].slice(0, 16) }[e.type] || ({ rect: '▭ 四角', ellipse: '◯ 丸', polygon: '⬡ 多角形', star: '☆ 星', line: '― 線', path: '✒ パス', compound: '◈ 複合パス', image: '🖼 画像' }[e.type]));
       [...proj.elements].reverse().forEach(e => {
         const d = DD.h(`<div class="${selIds.includes(e.id) ? 'on' : ''}" style="display:flex;align-items:center;gap:6px">
           ${e.group ? '<span class="small">⛓</span>' : ''}<span style="flex:1;overflow:hidden;text-overflow:ellipsis">${DD.esc(label(e))}</span>
