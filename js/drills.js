@@ -6,9 +6,14 @@ DD.drills = [
   { id: 'align', icon: '📐', name: '整列ドリル', desc: '指で動かして、見えない線にそろえる', cat: 'g' },
   { id: 'colormatch', icon: '🎨', name: '色合わせ', desc: 'お手本と同じ色をつくる（5問）', cat: 'a' },
   { id: 'value', icon: '🌗', name: '明度当て', desc: '色の明るさをグレーで当てる（5問）', cat: 'a' },
-  { id: 'harmony', icon: '🎡', name: '配色ハーモニー', desc: '補色・トライアドなどを色相環で選ぶ（5問）', cat: 'g' },
+  { id: 'harmony', icon: '🎡', name: '配色ハーモニー', desc: '補色・トライアドなどを色相環で選ぶ（5問）', cat: 'a' },
   { id: 'contrast', icon: '👓', name: '読める？読めない？', desc: '文字と背景のコントラストを判定（10問）', cat: 'd' },
   { id: 'linespacing', icon: '📝', name: '行間ドリル', desc: '本文と見出しの読みやすい行間を体で覚える（4問）', cat: 'd' },
+  { id: 'tone', icon: '🧪', name: 'トーン当て', desc: '色を見て、PCCSのトーンを答える（10問）', cat: 'a' },
+  { id: 'illusion', icon: '👁', name: '色の錯覚（対比）', desc: '背景にだまされずに明るさを比べる（8問）', cat: 'a' },
+  { id: 'comptype', icon: '🖼', name: '構図の型当て', desc: '絵を見て、何構図かを答える（10問）', cat: 'k' },
+  { id: 'focal', icon: '📍', name: '主役の配置', desc: '向きと三分割を意識して主役を置く（5問）', cat: 'k' },
+  { id: 'balance', icon: '⚖', name: '視覚的バランス', desc: '重さの違う形を置いて画面を釣り合わせる（5問）', cat: 'k' },
 ];
 
 DD.tabs.drill = {
@@ -16,8 +21,11 @@ DD.tabs.drill = {
   render(el) {
     const prog = DD.progress.get();
     el.appendChild(DD.h('<p class="muted">毎日1つずつ、数分でできるドリルです。スコアは端末に保存されます。</p>'));
+    const groups = [['g', '🧩 レイアウト・原則'], ['a', '🎨 色彩'], ['k', '🖼 構図'], ['d', '📊 文字・資料']];
+    groups.forEach(([cat, label]) => {
+    el.appendChild(DD.h(`<h3>${label}</h3>`));
     const g = DD.h('<div class="grid"></div>');
-    DD.drills.forEach(d => {
+    DD.drills.filter(d => d.cat === cat).forEach(d => {
       const s = prog.drills[d.id];
       const t = DD.h(`<button class="tile"><b>${d.icon} ${DD.esc(d.name)}</b><span class="muted">${DD.esc(d.desc)}</span>
         <span class="small">${s ? `最高 ${s.best}点・${s.plays}回` : '未挑戦'}</span></button>`);
@@ -25,6 +33,7 @@ DD.tabs.drill = {
       g.appendChild(t);
     });
     el.appendChild(g);
+    });
   },
 };
 
@@ -295,6 +304,204 @@ DD.drillImpl.linespacing = (el, finish) => {
         <p class="small">${t.k === 'head' ? '大きな見出しは行間を詰めた方がまとまって見えます。' : '和文の本文は1.6〜1.8倍が読みやすい目安です。'}</p>
         <button class="btn primary" id="nx">${n + 1 < kinds.length ? '次へ' : '結果へ'}</button></div>`;
       DD.$('#nx', el).onclick = () => { n++; if (n < kinds.length) round(); else finish(scores.reduce((a, b) => a + b, 0) / kinds.length); };
+    };
+  };
+  round();
+};
+
+/* ---------- トーン当て ---------- */
+DD.drillImpl.tone = (el, finish) => {
+  const N = 10; let n = 0, correct = 0;
+  const round = () => {
+    const t = DD.pick(DD.tones), hue = DD.randi(0, 359);
+    const col = DD.color.hsl(hue, DD.clamp(t.s + DD.rand(-4, 4), 0, 100), DD.clamp(t.l + DD.rand(-3, 3), 0, 100));
+    const opts = DD.shuffle([t, ...DD.shuffle(DD.tones.filter(x => x !== t)).slice(0, 3)]);
+    el.innerHTML = `<div class="row between"><b>${n + 1} / ${N}</b><span class="muted small">この色のトーンは？</span></div>
+      <div class="swatch" style="background:${col};height:140px;margin:8px 0"></div><div id="opts"></div><div id="fb"></div>`;
+    opts.forEach(o => {
+      const b = DD.h(`<button class="btn quiz-opt"><b>${o.id}</b>　${DD.esc(o.ja)}</button>`);
+      b.onclick = () => {
+        if (el.dataset.lock) return; el.dataset.lock = 1;
+        const ok = o === t; if (ok) correct++;
+        b.classList.add(ok ? 'right' : 'wrong');
+        if (!ok) DD.$$('#opts button', el)[opts.indexOf(t)].classList.add('right');
+        const same = DD.tones.map(x => `<span title="${x.ja}" style="display:inline-block;width:34px;height:26px;border-radius:5px;background:${DD.color.hsl(hue, x.s, x.l)};${x === t ? 'outline:3px solid var(--accent)' : ''}"></span>`).join(' ');
+        DD.$('#fb', el).innerHTML = `<div class="card" style="margin-top:8px"><b>${ok ? '⭕ 正解' : '✖ 残念'}：${t.id} ${DD.esc(t.ja)}</b><p class="small">印象：${t.feel}</p><p class="small muted">同じ色相の12トーン（枠が正解）</p><div>${same}</div>
+          <button class="btn primary" id="nx" style="margin-top:10px">${n + 1 < N ? '次へ' : '結果へ'}</button></div>`;
+        DD.$('#nx', el).onclick = () => { delete el.dataset.lock; n++; if (n < N) round(); else finish(correct / N * 100, '<p class="small">トーンを見分けられると、配色の「印象」をねらって作れるようになります。教科書「色彩3. トーン」もどうぞ。</p>'); };
+      };
+      DD.$('#opts', el).appendChild(b);
+    });
+  };
+  round();
+};
+
+/* ---------- 色の錯覚（明度対比） ---------- */
+DD.drillImpl.illusion = (el, finish) => {
+  const N = 8; let n = 0, correct = 0;
+  const round = () => {
+    const kind = DD.pick(['light', 'light', 'hue']);
+    const hue = DD.randi(0, 359), baseL = DD.randi(40, 62);
+    const r = Math.random(); const diff = r < 0.4 ? 0 : (r < 0.7 ? 1 : -1) * DD.randi(4, 8);
+    const darkLeft = Math.random() < 0.5;
+    const bgA = kind === 'light' ? DD.color.hsl(hue, 10, 10) : DD.color.hsl(hue + 150, 70, 40);
+    const bgB = kind === 'light' ? DD.color.hsl(hue, 10, 92) : DD.color.hsl(hue + 30, 70, 75);
+    // 背景が暗い側にある四角は明るく見えるので、実際は暗くする方向に差をつけて惑わせる
+    const lA = baseL + diff, lB = baseL;
+    const cA = DD.color.hsl(hue, 35, lA), cB = DD.color.hsl(hue, 35, lB);
+    const L = darkLeft ? [bgA, cA] : [bgB, cB], R = darkLeft ? [bgB, cB] : [bgA, cA];
+    const ans = Math.abs(lA - lB) < 0.5 ? 'same' : ((darkLeft ? lA > lB : lB > lA) ? 'left' : 'right');
+    el.innerHTML = `<div class="row between"><b>${n + 1} / ${N}</b><span class="muted small">真ん中の四角、明るいのはどっち？</span></div>
+      <div style="display:flex;gap:0;margin:8px 0;border-radius:12px;overflow:hidden">
+        <div style="flex:1;height:170px;background:${L[0]};display:flex;align-items:center;justify-content:center"><div style="width:70px;height:70px;background:${L[1]}"></div></div>
+        <div style="flex:1;height:170px;background:${R[0]};display:flex;align-items:center;justify-content:center"><div style="width:70px;height:70px;background:${R[1]}"></div></div></div>
+      <div class="row"><button class="btn" data-a="left">左が明るい</button><button class="btn" data-a="same">同じ</button><button class="btn" data-a="right">右が明るい</button></div><div id="fb"></div>`;
+    DD.$$('[data-a]', el).forEach(b => b.onclick = () => {
+      if (el.dataset.lock) return; el.dataset.lock = 1;
+      const ok = b.dataset.a === ans; if (ok) correct++;
+      DD.$('#fb', el).innerHTML = `<div class="card" style="margin-top:8px"><b>${ok ? '⭕ 正解' : '✖ 残念'}：${{ left: '左が明るい', right: '右が明るい', same: 'まったく同じ色' }[ans]}</b>
+        <div class="row" style="margin:8px 0"><div style="width:70px;height:50px;background:${L[1]}"></div><div style="width:70px;height:50px;background:${R[1]}"></div><span class="small muted">背景をはずして並べるとこうなります</span></div>
+        <p class="small">${kind === 'light' ? '暗い背景の上の色は明るく、明るい背景の上の色は暗く見えます（明度対比）。' : '背景の色によって明るさや色みの感じ方が変わります（色相対比・明度対比）。'}色を選ぶときは、実際に置く背景の上で確認しましょう。</p>
+        <button class="btn primary" id="nx">${n + 1 < N ? '次へ' : '結果へ'}</button></div>`;
+      DD.$('#nx', el).onclick = () => { delete el.dataset.lock; n++; if (n < N) round(); else finish(correct / N * 100); };
+    });
+  };
+  round();
+};
+
+/* ---------- 構図の型当て ---------- */
+DD.drillImpl.comptype = (el, finish) => {
+  const N = 10; let n = 0, correct = 0;
+  const keys = Object.keys(DD.compDraw);
+  const round = () => {
+    const k = DD.pick(keys), hue = DD.randi(0, 359), C = DD.compDraw[k];
+    const opts = DD.shuffle([k, ...DD.shuffle(keys.filter(x => x !== k)).slice(0, 3)]);
+    el.innerHTML = `<div class="row between"><b>${n + 1} / ${N}</b><span class="muted small">これは何構図？</span></div><div id="pic" style="margin:8px 0"></div><div id="opts"></div><div id="fb"></div>`;
+    const c = DD.canvas(330, 240); c.style.width = '100%'; c.style.maxWidth = '420px'; c.style.height = 'auto'; c.style.borderRadius = '10px';
+    DD.$('#pic', el).appendChild(c);
+    const draw = (g) => { const ctx = c.getContext('2d'); ctx.save(); ctx.clearRect(0, 0, 330, 240); C.draw(ctx, 330, 240, hue, g); ctx.restore(); };
+    draw(false);
+    opts.forEach(o => {
+      const b = DD.h(`<button class="btn quiz-opt">${DD.esc(DD.compDraw[o].name)}</button>`);
+      b.onclick = () => {
+        if (el.dataset.lock) return; el.dataset.lock = 1;
+        const ok = o === k; if (ok) correct++;
+        b.classList.add(ok ? 'right' : 'wrong'); if (!ok) DD.$$('#opts button', el)[opts.indexOf(k)].classList.add('right');
+        draw(true);
+        DD.$('#fb', el).innerHTML = `<div class="card" style="margin-top:8px"><b>${ok ? '⭕ 正解' : '✖ 残念'}：${DD.esc(C.name)}</b><p class="small">${DD.esc(C.desc)}</p><button class="btn primary" id="nx">${n + 1 < N ? '次へ' : '結果へ'}</button></div>`;
+        DD.$('#nx', el).onclick = () => { delete el.dataset.lock; n++; if (n < N) round(); else finish(correct / N * 100, '<p class="small">好きなイラストや写真を見たとき「何構図かな？」と考えるクセをつけると、構図の引き出しが増えます。</p>'); };
+      };
+      DD.$('#opts', el).appendChild(b);
+    });
+  };
+  round();
+};
+
+/* ---------- 主役の配置 ---------- */
+DD.drillImpl.focal = (el, finish) => {
+  const N = 5; let n = 0; const scores = [];
+  const W = 360, H = 250;
+  const round = () => {
+    const dir = DD.pick([1, -1]); // 1=右向き
+    const kind = DD.pick(['bird', 'person', 'boat']);
+    const hue = DD.randi(0, 359);
+    const hz = kind === 'boat' ? H * DD.pick([2 / 3, 1 / 3]) : H * 2 / 3;
+    let sx = W / 2 + DD.rand(-30, 30), sy = kind === 'bird' ? H * 0.3 : hz - 18;
+    el.innerHTML = `<div class="row between"><b>${n + 1} / ${N}</b></div>
+      <p class="small">${{ bird: '空を飛ぶ鳥', person: '歩いている人', boat: '進んでいる船' }[kind]}（${dir > 0 ? '右' : '左'}向き）を、動きが感じられる位置へドラッグしてください。</p>
+      <div class="canvas-wrap" id="st"></div><div class="row" style="margin-top:8px"><button class="btn primary" id="ok">決定</button></div><div id="fb"></div>`;
+    const c = DD.canvas(W, H); c.style.width = '100%'; c.style.maxWidth = W + 'px'; c.style.height = 'auto';
+    DD.$('#st', el).appendChild(c);
+    let showIdeal = null;
+    const draw = () => {
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = DD.color.hsl(hue, 45, 86); ctx.fillRect(0, 0, W, H);
+      ctx.fillStyle = kind === 'boat' ? DD.color.hsl(210, 45, 50) : DD.color.hsl(hue + 90, 30, 55); ctx.fillRect(0, hz, W, H - hz);
+      if (showIdeal) {
+        ctx.strokeStyle = 'rgba(226,60,60,.7)'; ctx.setLineDash([4, 3]); ctx.beginPath();
+        [1, 2].forEach(k => { ctx.moveTo(W * k / 3, 0); ctx.lineTo(W * k / 3, H); ctx.moveTo(0, H * k / 3); ctx.lineTo(W, H * k / 3); }); ctx.stroke(); ctx.setLineDash([]);
+        ctx.fillStyle = 'rgba(46,157,91,.35)'; ctx.beginPath(); ctx.arc(showIdeal.x, showIdeal.y, 18, 0, Math.PI * 2); ctx.fill();
+      }
+      ctx.save(); ctx.translate(sx, sy); ctx.scale(dir, 1);
+      ctx.fillStyle = '#2a2a33';
+      if (kind === 'bird') { ctx.beginPath(); ctx.moveTo(-16, -4); ctx.quadraticCurveTo(-6, -14, 0, -2); ctx.quadraticCurveTo(6, -14, 16, -4); ctx.quadraticCurveTo(6, -6, 0, 2); ctx.quadraticCurveTo(-6, -6, -16, -4); ctx.fill(); ctx.beginPath(); ctx.moveTo(14, -4); ctx.lineTo(20, -2); ctx.lineTo(14, 0); ctx.fill(); }
+      if (kind === 'person') { ctx.beginPath(); ctx.arc(0, -30, 7, 0, Math.PI * 2); ctx.fill(); ctx.fillRect(-4, -23, 8, 16); ctx.lineWidth = 4; ctx.strokeStyle = '#2a2a33'; ctx.beginPath(); ctx.moveTo(0, -8); ctx.lineTo(7, 10); ctx.moveTo(0, -8); ctx.lineTo(-6, 10); ctx.moveTo(0, -20); ctx.lineTo(8, -10); ctx.stroke(); }
+      if (kind === 'boat') { ctx.beginPath(); ctx.moveTo(-22, 0); ctx.lineTo(22, 0); ctx.lineTo(14, 10); ctx.lineTo(-18, 10); ctx.fill(); ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.moveTo(0, -2); ctx.lineTo(0, -30); ctx.lineTo(16, -4); ctx.fill(); }
+      ctx.fillStyle = '#e2574c'; ctx.beginPath(); ctx.moveTo(26, -10); ctx.lineTo(36, -10); ctx.lineTo(36, -14); ctx.lineTo(44, -8); ctx.lineTo(36, -2); ctx.lineTo(36, -6); ctx.lineTo(26, -6); ctx.fill();
+      ctx.restore();
+    };
+    let drag = false;
+    c.onpointerdown = (e) => { const p = DD.pointer(c, e); if (Math.hypot(p.x - sx, p.y - sy) < 50) { drag = true; c.setPointerCapture(e.pointerId); } };
+    c.onpointermove = (e) => { if (!drag) return; const p = DD.pointer(c, e); sx = DD.clamp(p.x, 10, W - 10); sy = kind === 'bird' ? DD.clamp(p.y, 10, hz - 10) : sy; draw(); };
+    c.onpointerup = () => { drag = false; };
+    draw();
+    DD.$('#ok', el).onclick = () => {
+      const ix = dir > 0 ? W / 3 : W * 2 / 3;
+      const iy = kind === 'bird' ? H / 3 : sy;
+      showIdeal = { x: ix, y: iy };
+      const d = Math.hypot(sx - ix, (sy - iy) * 0.8);
+      const sc = DD.clamp(100 - d * 1.4, 0, 100); scores.push(sc);
+      draw(); DD.$('#ok', el).disabled = true;
+      const behind = dir > 0 ? sx > W / 2 : sx < W / 2;
+      DD.$('#fb', el).innerHTML = `<div class="card" style="margin-top:8px"><b>${Math.round(sc)}点</b>
+        <p class="small">${behind ? '向いている側の空間が狭く、窮屈で「もうすぐ画面から出てしまう」感じになっています。' : '向いている側に空間があり、動きが感じられます。'}緑の円が目安（三分割線の上で、進む方向に空間が残る位置）です。${kind === 'boat' ? ' 水平線も三分割線にそろえてあります。' : ''}</p>
+        <button class="btn primary" id="nx">${n + 1 < N ? '次へ' : '結果へ'}</button></div>`;
+      DD.$('#nx', el).onclick = () => { n++; if (n < N) round(); else finish(scores.reduce((a, b) => a + b, 0) / N); };
+    };
+  };
+  round();
+};
+
+/* ---------- 視覚的バランス ---------- */
+DD.drillImpl.balance = (el, finish) => {
+  const N = 5; let n = 0; const scores = [];
+  const W = 360, H = 230, CX = W / 2, BASE = 170;
+  const weightOf = (o) => o.r * o.r * (0.35 + 0.65 * o.dark) * (1 + o.sat * 0.5);
+  const round = () => {
+    let A, B, id0;
+    do {
+      A = { r: DD.randi(22, 40), dark: DD.rand(0.3, 1), sat: Math.random() < 0.5 ? 1 : 0, x: CX - DD.randi(40, 110) };
+      B = { r: DD.randi(14, 34), dark: DD.rand(0.2, 1), sat: Math.random() < 0.5 ? 1 : 0, x: CX + 40 };
+      id0 = CX + weightOf(A) * (CX - A.x) / weightOf(B);
+    } while (id0 < CX + 30 || id0 > W - 30);
+    const hue = DD.randi(0, 359);
+    const colOf = (o) => o.sat ? DD.color.hsl(hue, 85, 70 - o.dark * 40) : DD.color.gray(92 - o.dark * 80);
+    let tilt = 0, ideal = null;
+    el.innerHTML = `<div class="row between"><b>${n + 1} / ${N}</b></div>
+      <p class="small">右の形を左右にドラッグして、中央の支点で釣り合う位置に置いてください（大きさ・暗さ・鮮やかさが重さになります）。</p>
+      <div class="canvas-wrap" id="st"></div><div class="row" style="margin-top:8px"><button class="btn primary" id="ok">決定</button></div><div id="fb"></div>`;
+    const c = DD.canvas(W, H); c.style.width = '100%'; c.style.maxWidth = W + 'px'; c.style.height = 'auto';
+    DD.$('#st', el).appendChild(c);
+    const draw = () => {
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#fbfaf7'; ctx.fillRect(0, 0, W, H);
+      ctx.fillStyle = '#bbb'; ctx.beginPath(); ctx.moveTo(CX, BASE); ctx.lineTo(CX - 14, BASE + 30); ctx.lineTo(CX + 14, BASE + 30); ctx.fill();
+      ctx.save(); ctx.translate(CX, BASE); ctx.rotate(tilt);
+      ctx.fillStyle = '#666'; ctx.fillRect(-W / 2 + 10, -3, W - 20, 4);
+      if (ideal != null) { ctx.fillStyle = 'rgba(46,157,91,.3)'; ctx.beginPath(); ctx.arc(ideal - CX, -3 - B.r, B.r, 0, Math.PI * 2); ctx.fill(); }
+      [A, B].forEach(o => { ctx.fillStyle = colOf(o); ctx.beginPath(); ctx.arc(o.x - CX, -3 - o.r, o.r, 0, Math.PI * 2); ctx.fill(); ctx.strokeStyle = '#0002'; ctx.stroke(); });
+      ctx.restore();
+    };
+    let drag = false;
+    c.onpointerdown = (e) => { const p = DD.pointer(c, e); if (Math.abs(p.x - B.x) < B.r + 20) { drag = true; c.setPointerCapture(e.pointerId); } };
+    c.onpointermove = (e) => { if (!drag) return; B.x = DD.clamp(DD.pointer(c, e).x, CX + 5, W - 20); draw(); };
+    c.onpointerup = () => { drag = false; };
+    draw();
+    DD.$('#ok', el).onclick = () => {
+      const mA = weightOf(A) * (CX - A.x), mB = weightOf(B) * (B.x - CX);
+      ideal = CX + mA / weightOf(B);
+      const err = Math.abs(mB - mA) / mA;
+      const sc = DD.clamp(100 - err * 120, 0, 100); scores.push(sc);
+      const target = DD.clamp((mB - mA) / mA * 0.25, -0.25, 0.25);
+      DD.$('#ok', el).disabled = true;
+      const t0 = performance.now();
+      const anim = (t) => { const k = Math.min(1, (t - t0) / 600); tilt = target * (1 - Math.pow(1 - k, 3)); draw(); if (k < 1) requestAnimationFrame(anim); };
+      requestAnimationFrame(anim);
+      const outside = ideal > W - 20;
+      DD.$('#fb', el).innerHTML = `<div class="card" style="margin-top:8px"><b>${Math.round(sc)}点</b>
+        <p class="small">${outside ? '右の形が軽すぎて、画面の端まで離しても釣り合いません。こういうときは右の要素を大きく・暗く・鮮やかにします。' : `緑の円が釣り合う位置です。${mB > mA ? '右側が重すぎました。' : '右側が軽すぎました。'}`}<br>重い物は中心近く、軽い物は遠くに置くと、非対称でも安定して見えます。</p>
+        <button class="btn primary" id="nx">${n + 1 < N ? '次へ' : '結果へ'}</button></div>`;
+      DD.$('#nx', el).onclick = () => { n++; if (n < N) round(); else finish(scores.reduce((a, b) => a + b, 0) / N); };
     };
   };
   round();
