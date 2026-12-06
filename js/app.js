@@ -2,7 +2,7 @@
 'use strict';
 
 const DD = {
-  version: '1.1.0',
+  version: '1.2.0',
   tabs: {},          // tab名 → { title, render(el) }
   stack: [],         // 画面の履歴 { title, render, cleanup }
   current: null,

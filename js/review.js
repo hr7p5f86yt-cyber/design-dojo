@@ -175,7 +175,7 @@ DD.checkDesign = (proj) => {
       if (e.type === 'text' || e.type === 'line') continue;
       if (cx >= e.x && cx <= e.x + e.w && cy >= e.y && cy <= e.y + e.h) {
         if (e.type === 'image') return null;
-        if (e.fill && e.fill !== 'none' && (e.opacity ?? 1) > 0.5) return e.fill;
+        if (DD.solidOf(e.fill) && (e.opacity ?? 1) > 0.5) return DD.solidOf(e.fill);
       }
     }
     return proj.bg;
@@ -184,7 +184,7 @@ DD.checkDesign = (proj) => {
   texts.forEach(t => {
     const bg = bgUnder(t);
     if (!bg) { onImage++; return; }
-    const r = C.contrast(t.color, bg);
+    const r = C.contrast(DD.solidOf(t.color) || '#222222', bg);
     const need = t.size >= U * 0.06 ? 3 : 4.5;
     if (r < need) lowC.push([t, r]);
   });
@@ -194,7 +194,7 @@ DD.checkDesign = (proj) => {
 
   // 10. 色数
   const cols = [proj.bg];
-  els.forEach(e => { [e.fill, e.color, e.strokeW > 0 || e.type === 'line' ? e.stroke : null].forEach(c => { if (c && c !== 'none' && /^#/.test(c)) cols.push(c); }); });
+  els.forEach(e => { [...DD.colorsOf(e.fill), ...DD.colorsOf(e.color), ...(e.strokeW > 0 || e.type === 'line' ? DD.colorsOf(e.stroke) : [])].forEach(c => { if (c && /^#/.test(c)) cols.push(c); }); });
   const groups = []; cols.forEach(c => { if (!groups.some(g => C.deltaE(g, c) < 12)) groups.push(c); });
   const chroma = groups.filter(c => { const [, s, l] = C.rgbToHsl(...C.hexToRgb(c)); return s > 25 && l > 12 && l < 92; });
   if (groups.length > 6) add('warn', `色を${groups.length}色使っています。ベース・メイン・アクセントの3役（＋近い色）にしぼると、まとまりが出ます。`);
@@ -291,7 +291,7 @@ DD.openReview = (proj) => {
     const c = DD.canvas(proj.w * s, proj.h * s); pv.appendChild(c);
     const draw = () => {
       const ctx = c.getContext('2d'); ctx.save(); ctx.scale(s, s);
-      DD.drawDesign(ctx, proj, draw);
+      DD.drawDesign(ctx, proj, draw, { pxScale: s });
       if (DD.$('#marks', el).checked) {
         marks.forEach(m => {
           const e = proj.elements.find(x => x.id === m.id); if (!e) return;
