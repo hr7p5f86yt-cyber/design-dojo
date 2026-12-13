@@ -1,5 +1,5 @@
 /* オフライン用キャッシュ。ファイルを更新したら VERSION を上げる */
-const VERSION = 'dd-v1.4.0';
+const VERSION = 'dd-v1.4.1';
 const CORE = [
   './', 'index.html', 'style.css', 'manifest.webmanifest', 'icon.svg', 'icon-180.png', 'icon-512.png',
   'js/app.js', 'js/ai.js', 'js/samples.js', 'js/lessons.js', 'js/textbook.js', 'js/textbook-figs.js', 'js/illust.js', 'js/drills.js',

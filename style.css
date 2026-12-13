@@ -109,6 +109,17 @@ canvas { display: block; touch-action: none; }
 .lesson-body .point { border-left: 4px solid var(--accent); padding: 6px 12px; background: var(--card); border-radius: 0 10px 10px 0; margin: 10px 0; }
 .compare { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .compare figure { margin: 0; }
+/* 教科書の図：拡大ボタンと拡大表示 */
+.fig-zoom { position: absolute; right: 6px; bottom: 6px; border: none; border-radius: 99px; padding: 4px 10px; font-size: 12px; background: #1f2430cc; color: #fff; }
+@media (min-width: 700px) { .fig-zoom { display: none; } }
+.figzoom { position: fixed; inset: 0; z-index: 60; background: #111; display: flex; flex-direction: column; padding-top: var(--safe-t); padding-bottom: var(--safe-b); }
+.figzoom-bar { display: flex; align-items: center; gap: 8px; padding: 8px 10px; color: #fff; }
+.figzoom-bar button { border: none; border-radius: 10px; background: #ffffff22; color: #fff; min-width: 44px; height: 38px; font-size: 18px; }
+.figzoom-bar .figzoom-close { font-size: 15px; padding: 0 14px; background: var(--accent2); }
+.figzoom-pct { min-width: 46px; text-align: center; font-size: 13px; color: #ccc; }
+.figzoom-area { flex: 1; overflow: auto; -webkit-overflow-scrolling: touch; display: flex; padding: 8px; }
+.figzoom-area canvas { margin: auto; background: #fff; border-radius: 6px; flex: none; }
+.figzoom-cap { color: #ddd; font-size: 13px; line-height: 1.6; padding: 8px 14px 12px; max-height: 30vh; overflow: auto; }
 .compare figcaption { font-size: 12px; text-align: center; margin-top: 4px; color: var(--sub); }
 .compare canvas { width: 100%; height: auto; border-radius: 8px; border: 1px solid var(--line); }
 .quiz-opt { display: block; width: 100%; text-align: left; margin: 6px 0; }
