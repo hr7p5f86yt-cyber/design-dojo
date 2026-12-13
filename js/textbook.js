@@ -3,14 +3,61 @@
 
 /* ---------- 図の部品 ---------- */
 DD.fig = (w, h, draw, caption) => {
-  const box = DD.h(`<figure style="margin:10px 0"><div class="canvas-wrap" style="background:#fff;padding:0"></div>${caption ? `<figcaption class="small muted" style="margin-top:4px">${caption}</figcaption>` : ''}</figure>`);
+  const box = DD.h(`<figure class="tb-fig" style="margin:10px 0"><div class="canvas-wrap" style="background:#fff;padding:0;position:relative"></div>${caption ? `<figcaption class="small muted" style="margin-top:4px">${caption}</figcaption>` : ''}</figure>`);
   const c = DD.canvas(w, h); c.style.width = '100%'; c.style.height = 'auto'; c.style.maxWidth = w + 'px';
-  DD.$('.canvas-wrap', box).appendChild(c);
+  c.style.touchAction = 'pan-y'; // 図の上をなぞってもページをスクロールできるように
+  const wrap = DD.$('.canvas-wrap', box);
+  wrap.appendChild(c);
+  // 狭い画面（iPhone）では図が縮んで文字が小さくなるので、拡大ボタンを付ける
+  const zb = DD.h('<button class="fig-zoom" type="button" aria-label="図を拡大">🔍 拡大</button>');
+  zb.onclick = () => DD.zoomFig(c, w, caption);
+  wrap.appendChild(zb);
   const ctx = c.getContext('2d');
   const run = () => { ctx.save(); ctx.clearRect(0, 0, w, h); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, w, h); draw(ctx, w, h); ctx.restore(); };
   run(); DD.samples.ensureFonts().then(run);
   box.redraw = run; box.canvas = c;
   return box;
+};
+
+/* 図の拡大表示：図をいったん全画面に移し、閉じたら元の場所へ戻す。＋−ボタンと2本指で拡大縮小 */
+DD.zoomFig = (c, w, caption) => {
+  const home = c.parentNode, next = c.nextSibling;
+  const saved = { width: c.style.width, maxWidth: c.style.maxWidth, touchAction: c.style.touchAction };
+  const ov = DD.h(`<div class="figzoom" role="dialog" aria-label="図の拡大表示">
+    <div class="figzoom-bar"><button type="button" data-z="-" aria-label="縮小">−</button><span class="figzoom-pct"></span><button type="button" data-z="+" aria-label="拡大">＋</button><span style="flex:1"></span><button type="button" class="figzoom-close">閉じる</button></div>
+    <div class="figzoom-area"></div>
+    ${caption ? `<div class="figzoom-cap">${caption}</div>` : ''}
+  </div>`);
+  const area = DD.$('.figzoom-area', ov), pct = DD.$('.figzoom-pct', ov);
+  document.body.appendChild(ov);
+  const bodyOverflow = document.body.style.overflow; document.body.style.overflow = 'hidden';
+  area.appendChild(c);
+  c.style.maxWidth = 'none'; c.style.touchAction = 'pan-x pan-y';
+  const fit = () => Math.max(0.2, (area.clientWidth - 16) / w);
+  const MAX = 3;
+  let scale = 1;
+  const apply = (s, keepCenter = true) => {
+    const cx = area.scrollLeft + area.clientWidth / 2, cy = area.scrollTop + area.clientHeight / 2, old = scale;
+    scale = Math.min(MAX, Math.max(Math.min(fit(), 1), s));
+    c.style.width = Math.round(w * scale) + 'px';
+    pct.textContent = Math.round(scale * 100) + '%';
+    if (keepCenter) { const k = scale / old; area.scrollLeft = cx * k - area.clientWidth / 2; area.scrollTop = cy * k - area.clientHeight / 2; }
+  };
+  // 最初は図の本来の大きさ（文字が設計どおりの大きさで読める）。画面が広ければ画面幅いっぱい
+  apply(Math.max(1, fit()), false);
+  DD.$$('[data-z]', ov).forEach(b => b.onclick = () => apply(b.dataset.z === '+' ? scale * 1.25 : scale / 1.25));
+  // 2本指のピンチ（ページ全体の拡大は無効にしてあるので、ここで自前で行う）
+  let pinch = null;
+  const dist = (t) => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
+  area.addEventListener('touchstart', (e) => { if (e.touches.length === 2) { pinch = { d: dist(e.touches), s: scale }; e.preventDefault(); } }, { passive: false });
+  area.addEventListener('touchmove', (e) => { if (pinch && e.touches.length === 2) { e.preventDefault(); apply(pinch.s * dist(e.touches) / pinch.d); } }, { passive: false });
+  area.addEventListener('touchend', (e) => { if (e.touches.length < 2) pinch = null; });
+  DD.$('.figzoom-close', ov).onclick = () => {
+    Object.assign(c.style, saved);
+    home.insertBefore(c, next);
+    document.body.style.overflow = bodyOverflow;
+    ov.parentNode.removeChild(ov);
+  };
 };
 const FT = (ctx, s, x, y, size = 13, opt = {}) => {
   ctx.font = `${opt.weight || 400} ${size}px "Noto Sans JP"`; ctx.fillStyle = opt.color || '#333';
@@ -396,12 +443,17 @@ DD.openTextbook = (id) => {
       return sec;
     });
     DD.$$('a', toc).forEach(a => a.onclick = (e) => { e.preventDefault(); secs[+a.dataset.i].scrollIntoView({ behavior: 'smooth', block: 'start' }); window.scrollBy(0, -60); });
-    const related = { c2: 'harmony', c3: 'tone', c4: 'illusion', c5: 'harmony', c7: 'value', k2: 'comptype', k3: 'focal', k4: 'balance', k1: 'focal', k5: 'comptype', k6: 'align', c1: 'colormatch', c6: 'contrast', d1: 'blendquiz', d2: 'blendquiz', d3: 'blendquiz', d4: 'value', d5: 'value' }[ch.id];
+    // 章ごとの関連ドリル（関係の深いものから順に）
+    const related = ({
+      c1: ['colormatch', 'value'], c2: ['harmony', 'colormatch'], c3: ['tone', 'value'], c4: ['illusion', 'contrast'], c5: ['harmony', 'tone'], c6: ['contrast'], c7: ['value', 'illusion'],
+      k1: ['focal', 'ab'], k2: ['comptype'], k3: ['focal', 'comptype'], k4: ['balance', 'focal'], k5: ['comptype'], k6: ['align', 'ab'],
+      d1: ['blendquiz'], d2: ['blendquiz'], d3: ['blendquiz'], d4: ['value'], d5: ['value'],
+    }[ch.id] || []).map(id => DD.drills.find(d => d.id === id)).filter(Boolean);
     const nav = DD.h('<div class="row" style="margin:14px 0"></div>');
     const done = DD.h('<button class="btn primary">✓ 読んだ</button>');
     done.onclick = () => { DD.progress.lessonDone('tb-' + ch.id); DD.toast('読了にしました'); done.disabled = true; };
     nav.appendChild(done);
-    if (related) { const b = DD.h(`<button class="btn blue">🎯 ${DD.esc(DD.drills.find(d => d.id === related).name)}で練習</button>`); b.onclick = () => DD.openDrill(related); nav.appendChild(b); }
+    related.forEach(d => { const b = DD.h(`<button class="btn blue">🎯 ${DD.esc(d.name)}で練習</button>`); b.onclick = () => DD.openDrill(d.id); nav.appendChild(b); });
     const idx = DD.textbook.indexOf(ch);
     if (DD.textbook[idx + 1]) { const b = DD.h(`<button class="btn">次の章 ›</button>`); b.onclick = () => { DD.back(); DD.openTextbook(DD.textbook[idx + 1].id); }; nav.appendChild(b); }
     el.appendChild(nav);
